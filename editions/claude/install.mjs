@@ -15,7 +15,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cheapgptMessage, detectCheapgpt } from "../../cheapgpt-guard.mjs";
 
-export const PACKAGE_VERSION = "1.2.4";
+export const PACKAGE_VERSION = "1.5.0";
 export const SCHEMA_VERSION = 1;
 export const START_MARKER = "<!-- cloop:managed:start -->";
 export const END_MARKER = "<!-- cloop:managed:end -->";
@@ -714,14 +714,13 @@ async function writeInstallation({
   return { dryRun: false, ...planned, state: nextState };
 }
 
-export const ADOPTION_NOTE =
-  "Next: cloop/rubric.md does not exist yet. In an existing project the first FOCUSED or FULL task starts with ADOPTION (node cloop.mjs init detects the project and enters ADOPT), so the rubric, the spec and the architecture exist before feature work. In a new project, the first task writes them in DEFINE.";
-
-function withAdoptionNote(result, inspect, paths) {
-  if (!result.dryRun && !inspect.state && !existsSync(path.join(paths.root, "cloop", "rubric.md"))) {
-    return { ...result, notes: [ADOPTION_NOTE] };
-  }
-  return result;
+function withSetupNote(result, inspect, paths) {
+  if (result.dryRun || inspect.state) return result;
+  const notes = [];
+  if (existsSync(path.join(paths.root, "cloop", "rubric.md"))) notes.push("Preserve legacy cloop/ outside this project before starting a new task.");
+  if (result.hookMode === "none") notes.push("Hooks disabled. Record user turns from the original source.");
+  else notes.push("Reopen this conversation in the same project. Review the cLoop hooks in /hooks and send a message. Compare node .cloop/cloop.mjs receipt to that new message and time.");
+  return { ...result, notes };
 }
 
 async function refuseCheapgpt(projectRoot, sourceRoot) {
@@ -756,7 +755,7 @@ async function cmdInstall(args, sourceRoot = HERE) {
     hookMode,
     dryRun: args.dryRun,
     sourceRoot,
-  }).then((result) => withAdoptionNote(result, inspect, paths));
+  }).then((result) => withSetupNote(result, inspect, paths));
 }
 
 async function cmdUpdate(args, sourceRoot = HERE) {

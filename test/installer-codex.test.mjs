@@ -67,7 +67,7 @@ test("empty repository install creates AGENTS.md, one block, state, and doctor p
     assert.equal(existsSync(path.join(dir, ".codex", "hooks", "cloop-turn.mjs")), true);
     assert.equal(await readFile(path.join(dir, ".cloop", "cloop.mjs"), "utf8"), await readFile(path.join(ROOT, "cloop.mjs"), "utf8"));
     assert.equal(await readFile(path.join(dir, ".cloop", "flow.json"), "utf8"), await readFile(path.join(ROOT, "flow.json"), "utf8"));
-    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "utf8"), await readFile(path.join(ROOT, "cards", "next-shot.md"), "utf8"));
+    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "root.md"), "utf8"), await readFile(path.join(ROOT, "cards", "root.md"), "utf8"));
     assert.equal(existsSync(path.join(dir, "cloop.mjs")), false);
     const toml = await readFile(path.join(dir, ".codex", "config.toml"), "utf8");
     assert.match(toml, /\[features\.multi_agent_v2\]/);
@@ -157,14 +157,14 @@ test("modified managed block fails doctor and update unless --force", async () =
     await cli(dir, ["install", "--profile", "town"]);
     const agentsPath = path.join(dir, "AGENTS.md");
     const agents = await readFile(agentsPath, "utf8");
-    await writeFile(agentsPath, agents.replace("Every council call", "TAMPERED council call"));
+    await writeFile(agentsPath, agents.replace("Require actual separate calls", "TAMPERED council call"));
     const doctor = await cli(dir, ["doctor"]);
     assert.equal(doctor.ok, false);
     await assert.rejects(() => cli(dir, ["update"]), /modified by hand/);
     const forced = await cli(dir, ["update", "--force"]);
     assert.equal(forced.ok, true);
     const restored = await readFile(agentsPath, "utf8");
-    assert.match(restored, /Every council call/);
+    assert.match(restored, /Require actual separate calls/);
     assert.doesNotMatch(restored, /TAMPERED/);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -413,17 +413,17 @@ test("profiles keep the cLoop structure and carry no harness setup text", async 
   for (const id of ["town", "high"]) {
     const text = await readFile(path.join(SRC, "profiles", `${id}.md`), "utf8");
     assert.match(text, new RegExp(`^PROFILE: ${id}\nISSUE_REPO: Lycvrgvs/cLoop\n`));
-    for (const need of [/the c stands for council/, /## FLOW/, /END_FLOW/, /## MECHANICS/, /### ROLES AND INVOCATION/, /### THE COUNCIL/, /### BUILDERS/, /### CARDS/, /### REPORTING AND FILES/, /END_MECHANICS/, /## LAWS/, /## NOISE_VETO/, /## SIGNALS/, /END_SIGNALS/, /node \.cloop\/cloop\.mjs status/]) assert.match(text, need);
+    for (const need of [/the c stands for council/, /## FLOW/, /END_FLOW/, /## MECHANICS/, /END_MECHANICS/, /ask narrow/, /UNVERIFIED/, /pending\.packets/, /Never reconstruct or shorten/, /node .cloop\/cloop\.mjs status/]) assert.match(text, need);
     for (const bad of [/^# MAIN PROMPT/m, /^# TURN REMINDER/m, /^# TEST PLAN/m, /═══/]) assert.doesNotMatch(text, bad);
   }
   const { readdir } = await import("node:fs/promises");
-  assert.deepEqual((await readdir(path.join(SRC, "profiles"))).sort(), ["catalog.json", "high.cheap-100.md", "high.cheap.md", "high.md", "town.cheap-100.md", "town.cheap.md", "town.md"]);
+  assert.deepEqual((await readdir(path.join(SRC, "profiles"))).sort(), ["catalog.json", "high.cheap-100.md", "high.cheap.md", "high.md", "terra.cheap-100.md", "terra.cheap.md", "terra.md", "town.cheap-100.md", "town.cheap.md", "town.md"]);
 });
 
 test("catalog carries one turn reminder per profile and no full modes", async () => {
   const catalog = JSON.parse(await readFile(path.join(SRC, "profiles", "catalog.json"), "utf8"));
   assert.equal(catalog.edition, "codex");
-  assert.deepEqual(Object.keys(catalog.profiles), ["town", "high"]);
+  assert.deepEqual(Object.keys(catalog.profiles), ["town", "high", "terra"]);
   for (const id of ["town", "high"]) {
     const meta = catalog.profiles[id];
     assert.ok(meta.planningMode.startsWith(`CLOOP ${id}. `));
@@ -442,7 +442,7 @@ test("catalog carries one turn reminder per profile and no full modes", async ()
 test("codex profiles route every role through native subagents and only high uses Astra", async () => {
   for (const id of ["town", "high"]) {
     const text = await readFile(path.join(SRC, "profiles", `${id}.md`), "utf8");
-    for (const need of [/a Codex session/, /native `spawn_agent`/, /wait_agent/, /fork_turns: "none"/, /same lab/]) assert.match(text, need);
+    for (const need of [/native spawn_agent/, /reasoning_effort/, /fork_turns none/, /isolated context/]) assert.match(text, need);
     for (const bad of [/codex exec/, /Claude Code/, /native `Agent` tool/, /different labs/, /CLAUDE\.md/]) assert.doesNotMatch(text, bad);
   }
   assert.doesNotMatch(await readFile(path.join(SRC, "profiles", "town.md"), "utf8"), /astra/i);
@@ -714,16 +714,16 @@ test("install and update stop before writing when cheapGPT is installed", async 
   }
 });
 
-test("first install recommends an ADOPTION task until a rubric exists", async () => {
+test("first install guides hook verification and warns about legacy records", async () => {
   const dir = await tempDir();
   const adopted = await tempDir();
   try {
     const result = await cli(dir, ["install", "--profile", "town"]);
-    assert.match(result.notes[0], /ADOPTION/);
+    assert.match(result.notes[0], /cloop.mjs receipt/);
     assert.equal((await cli(dir, ["update"])).notes, undefined);
     await mkdir(path.join(adopted, "cloop"), { recursive: true });
     await writeFile(path.join(adopted, "cloop", "rubric.md"), "# Rubric\n");
-    assert.equal((await cli(adopted, ["install", "--profile", "town"])).notes, undefined);
+    assert.match((await cli(adopted, ["install", "--profile", "town"])).notes[0], /Preserve legacy/);
   } finally {
     await rm(dir, { recursive: true, force: true });
     await rm(adopted, { recursive: true, force: true });
@@ -760,13 +760,13 @@ test("the installed engine validates its flow and cards; doctor flags a stale ca
     await cli(dir, ["install", "--profile", "town"]);
     const { execFileSync } = await import("node:child_process");
     assert.match(execFileSync(process.execPath, [path.join(dir, ".cloop", "cloop.mjs"), "check"], { cwd: dir, encoding: "utf8" }), /^FLOW OK/);
-    await writeFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "---\ncard: next-shot\n---\nedited\n");
+    await writeFile(path.join(dir, ".cloop", "cards", "root.md"), "---\ncard: root\n---\nedited\n");
     await writeFile(path.join(dir, "cloop.mjs"), "#!/usr/bin/env node\n// cLoop tool: the flow, the escalation ladder, the guards\n");
     const doctor = await cli(dir, ["doctor"]);
-    assert.ok(doctor.warnings.some((w) => /\.cloop\/cards\/next-shot\.md does not match/.test(w)));
+    assert.ok(doctor.warnings.some((w) => /\.cloop\/cards\/root\.md does not match/.test(w)));
     assert.ok(doctor.warnings.some((w) => /left from cLoop 1\.1\.0/.test(w)));
     await cli(dir, ["update"]);
-    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "utf8"), await readFile(path.join(ROOT, "cards", "next-shot.md"), "utf8"));
+    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "root.md"), "utf8"), await readFile(path.join(ROOT, "cards", "root.md"), "utf8"));
     assert.equal(existsSync(path.join(dir, "cloop.mjs")), false);
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -71,7 +71,7 @@ test(`${ED}: empty repository install creates AGENTS.md, one block, state, and d
     assert.equal(existsSync(path.join(dir, ".claude", "hooks", "cloop-turn.mjs")), true);
     assert.equal(await readFile(path.join(dir, ".cloop", "cloop.mjs"), "utf8"), await readFile(path.join(ROOT, "cloop.mjs"), "utf8"));
     assert.equal(await readFile(path.join(dir, ".cloop", "flow.json"), "utf8"), await readFile(path.join(ROOT, "flow.json"), "utf8"));
-    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "utf8"), await readFile(path.join(ROOT, "cards", "next-shot.md"), "utf8"));
+    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "root.md"), "utf8"), await readFile(path.join(ROOT, "cards", "root.md"), "utf8"));
     assert.equal(existsSync(path.join(dir, "cloop.mjs")), false);
     const doctor = await cli(dir, ["doctor"]);
     assert.equal(doctor.ok, true);
@@ -158,14 +158,14 @@ test(`${ED}: modified managed block fails doctor and update unless --force`, asy
     await cli(dir, ["install", "--profile", "town"]);
     const agentsPath = path.join(dir, "CLAUDE.md");
     const agents = await readFile(agentsPath, "utf8");
-    await writeFile(agentsPath, agents.replace("## NOISE_VETO", "## TAMPERED_VETO"));
+    await writeFile(agentsPath, agents.replace("## MECHANICS", "## TAMPERED_VETO"));
     const doctor = await cli(dir, ["doctor"]);
     assert.equal(doctor.ok, false);
     await assert.rejects(() => cli(dir, ["update"]), /modified by hand/);
     const forced = await cli(dir, ["update", "--force"]);
     assert.equal(forced.ok, true);
     const restored = await readFile(agentsPath, "utf8");
-    assert.match(restored, /## NOISE_VETO/);
+    assert.match(restored, /## MECHANICS/);
     assert.doesNotMatch(restored, /TAMPERED/);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -414,7 +414,7 @@ test(`${ED}: profiles keep the cLoop structure and carry no harness setup text`,
   for (const id of ["town", "high"]) {
     const text = await readFile(path.join(SRC, "profiles", `${id}.md`), "utf8");
     assert.match(text, new RegExp(`^PROFILE: ${id}\nISSUE_REPO: Lycvrgvs/cLoop\n`));
-    for (const need of [/the c stands for council/, /## FLOW/, /END_FLOW/, /## MECHANICS/, /### ROLES AND INVOCATION/, /### THE COUNCIL/, /### BUILDERS/, /### CARDS/, /### REPORTING AND FILES/, /END_MECHANICS/, /## LAWS/, /## NOISE_VETO/, /## SIGNALS/, /END_SIGNALS/, /node \.cloop\/cloop\.mjs status/]) assert.match(text, need);
+    for (const need of [/the c stands for council/, /## FLOW/, /END_FLOW/, /## MECHANICS/, /END_MECHANICS/, /ask narrow/, /UNVERIFIED/, /pending\.packets/, /Never reconstruct or shorten/, /node .cloop\/cloop\.mjs status/]) assert.match(text, need);
     for (const bad of [/^# MAIN PROMPT/m, /^# TURN REMINDER/m, /^# TEST PLAN/m, /═══/]) assert.doesNotMatch(text, bad);
   }
   const { readdir } = await import("node:fs/promises");
@@ -451,7 +451,7 @@ if (ED === "claude") test(`${ED}: claude profiles route only Claude models throu
 if (ED === "exp") test(`${ED}: exp profiles run Member A natively and Member B and explorers through codex exec`, async () => {
   for (const id of ["town", "high"]) {
     const text = await readFile(path.join(SRC, "profiles", `${id}.md`), "utf8");
-    for (const need of [/a Claude Code session/, /from different labs/, /native `Agent` tool/, /\| Member B \(judge, loop-breaker\) \| gpt-6\.1-(terra|sol) max \|/, /codex exec -m <model> -c model_reasoning_effort=<effort> -s workspace-write -C/, /confirm Codex is logged in/]) assert.match(text, need);
+    for (const need of [/a Claude Code session/, /from different labs/, /native `Agent` tool/, /Member B: gpt-6\.1-(terra|sol) max/, /codex exec -m/, /-s read-only/, /confirm Codex is logged in/]) assert.match(text, need);
     for (const bad of [/spawn_agent/, /wait_agent/]) assert.doesNotMatch(text, bad);
   }
 });
@@ -578,16 +578,16 @@ test(`${ED}: install and update stop before writing when cheapGPT is installed`,
   }
 });
 
-test(`${ED}: first install recommends an ADOPTION task until a rubric exists`, async () => {
+test(`${ED}: first install guides hook verification and warns about legacy records`, async () => {
   const dir = await tempDir();
   const adopted = await tempDir();
   try {
     const result = await cli(dir, ["install", "--profile", "town"]);
-    assert.match(result.notes[0], /ADOPTION/);
+    assert.match(result.notes[0], /cloop.mjs receipt/);
     assert.equal((await cli(dir, ["update"])).notes, undefined);
     await mkdir(path.join(adopted, "cloop"), { recursive: true });
     await writeFile(path.join(adopted, "cloop", "rubric.md"), "# Rubric\n");
-    assert.equal((await cli(adopted, ["install", "--profile", "town"])).notes, undefined);
+    assert.match((await cli(adopted, ["install", "--profile", "town"])).notes[0], /Preserve legacy/);
   } finally {
     await rm(dir, { recursive: true, force: true });
     await rm(adopted, { recursive: true, force: true });
@@ -628,13 +628,13 @@ test(`${ED}: the installed engine validates its flow and cards; doctor flags a s
     await cli(dir, ["install", "--profile", "town"]);
     const { execFileSync } = await import("node:child_process");
     assert.match(execFileSync(process.execPath, [path.join(dir, ".cloop", "cloop.mjs"), "check"], { cwd: dir, encoding: "utf8" }), /^FLOW OK/);
-    await writeFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "---\ncard: next-shot\n---\nedited\n");
+    await writeFile(path.join(dir, ".cloop", "cards", "root.md"), "---\ncard: root\n---\nedited\n");
     await writeFile(path.join(dir, "cloop.mjs"), "#!/usr/bin/env node\n// cLoop tool: the flow, the escalation ladder, the guards\n");
     const doctor = await cli(dir, ["doctor"]);
-    assert.ok(doctor.warnings.some((w) => /\.cloop\/cards\/next-shot\.md does not match/.test(w)));
+    assert.ok(doctor.warnings.some((w) => /\.cloop\/cards\/root\.md does not match/.test(w)));
     assert.ok(doctor.warnings.some((w) => /left from cLoop 1\.1\.0/.test(w)));
     await cli(dir, ["update"]);
-    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "next-shot.md"), "utf8"), await readFile(path.join(ROOT, "cards", "next-shot.md"), "utf8"));
+    assert.equal(await readFile(path.join(dir, ".cloop", "cards", "root.md"), "utf8"), await readFile(path.join(ROOT, "cards", "root.md"), "utf8"));
     assert.equal(existsSync(path.join(dir, "cloop.mjs")), false);
   } finally {
     await rm(dir, { recursive: true, force: true });

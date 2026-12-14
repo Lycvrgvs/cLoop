@@ -2,6 +2,15 @@
 
 Other tools may detect and cleanly remove a cLoop install by its footprint: the managed block markers in the policy file, the fields of `.cloop/state.json` (including `codexPermission`, whether cLoop added the `Bash(codex exec:*)` permission), the hook tags, the engine folder's file set, and the header of the legacy root `cloop.mjs`. Each release lists what it changes in that footprint.
 
+## 1.5.0
+
+Give a clear task a direct path. When a decision deserves a second perspective, two independent council members define success and judge the result separately. If they disagree, isolate the disputed claim and test what would settle it.
+
+- DIRECT skips council calls for bounded work with exact proof. COUNCIL supports planning, targeted exploration and independent review.
+- Original task text travels in separate seat packets. One run can supply several criteria with evidence from the same revision.
+- Codex gains the Terra profile. Optional builder assignments come from cheapGPT 1.11.0.
+- Installation footprint keeps the managed policy, hooks and .cloop/ directory. The card set and task record format change. Finish open tasks with the old version and move cloop/ outside the project before updating.
+
 ## 1.2.4
 
 Every edition on one branch: `main` carries `exp` (until now the `main` branch), `claude` and `codex`; `install --edition <name>` picks one, a new project gets `exp`, and `update` keeps the edition a project has (read from its install state: `instructionFile`, `codexPermission`, and for a Claude Code install without the permission record, its council). The `claude` and `codex` branches are frozen at 1.2.3. Builders re-synced from cheapGPT 1.10.4, whose editions now have the same names as cLoop's. The engine reports 1.2.4; tasks saved by 1.2.3 keep owing every prevent.

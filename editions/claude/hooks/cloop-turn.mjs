@@ -4,6 +4,7 @@
 // Claude Code re-reads project-root CLAUDE.md after compaction, so the full block is never injected.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import {spawnSync} from "node:child_process";
 import path from "node:path";
 
 const MAX_FIELD = 10000; // Claude Code caps each injected field at 10,000 characters.
@@ -41,9 +42,9 @@ function heartbeatContext(state, event) {
   const id = promptId(event) || "unknown";
   const file = state.instructionFile || "CLAUDE.md";
   const lines = [
-    `cLoop heartbeat: the cLoop hook ran for prompt_id=${id}. Active profile=${state.profile}; preferred root=${state.root}; council=${state.council}; explorer=${state.explorer}; builders=${state.builders || "none"}; block sha=${sha}. The cLoop orchestration policy in ${file} applies to this turn; if it is not in context, re-read the managed block from ${file} before planning, delegation, or implementation. This heartbeat is direct evidence that the hook ran for this prompt.`,
+    `cLoop heartbeat: the cLoop hook ran for prompt_id=${id}. Active profile=${state.profile}; preferred root=${state.root}; council=${state.council}; builders=${state.builders || "none"}; block sha=${sha}. The cLoop orchestration policy in ${file} applies to this turn; if it is not in context, re-read the managed block from ${file} before planning, delegation, or implementation. This heartbeat is direct evidence that the hook ran for this prompt.`,
     state.planningMode,
-    "Default this turn: state the route line first (DIRECT / FOCUSED / FULL) unless the user overrode; if cloop/state.json exists for this task, run node .cloop/cloop.mjs status and continue from its NEXT lines; otherwise FOCUSED and FULL start with node .cloop/cloop.mjs init.",
+    "For active work run node .cloop/cloop.mjs status and recover the pending decision. DIRECT or COUNCIL.",
   ];
   if (event && event.model) {
     lines.push(`Harness model: ${event.model}. Preferred profile root: ${state.root}. The harness model identity is authoritative and the profile root is advisory; continue with the current root and do not request substitute-root approval because the labels differ.`);
@@ -56,7 +57,7 @@ function recoveryContext(state) {
   return [
     `cLoop recovery: SessionStart source=compact. The cLoop managed block in ${file} is authoritative: re-read it from ${file} now, before any other action, even if it appears to be in context.`,
     state.planningMode,
-    "Default after recovery: run node .cloop/cloop.mjs status and continue from its NEXT lines; if the current task has no cloop/state.json, state the route line first and start FOCUSED or FULL with node .cloop/cloop.mjs init.",
+    "For active work run node .cloop/cloop.mjs status and recover the pending decision. DIRECT or COUNCIL.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -103,6 +104,13 @@ async function main() {
     }
     emitContext("SessionStart", recoveryContext(state));
     return;
+  }
+  if (typeof event.prompt === "string" && event.prompt.trim()) {
+    const result = spawnSync(process.execPath, [path.join(root, ".cloop", "cloop.mjs"), "turn"], {
+      input:event.prompt, cwd:root, encoding:"utf8", timeout:10000,
+      env:{...process.env,CLOOP_TURN_SOURCE:"hook"}
+    });
+    if(result.status!==0) return failSafe("cLoop could not record the turn. Inspect receipt and task state.");
   }
   emitContext("UserPromptSubmit", heartbeatContext(state, event));
 }

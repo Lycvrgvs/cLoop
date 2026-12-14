@@ -23,7 +23,7 @@ import {
   setDocLimit,
 } from "./codex-config.mjs";
 
-export const PACKAGE_VERSION = "1.2.4";
+export const PACKAGE_VERSION = "1.5.0";
 export const SCHEMA_VERSION = 1;
 export const START_MARKER = "<!-- cloop:managed:start -->";
 export const END_MARKER = "<!-- cloop:managed:end -->";
@@ -33,6 +33,7 @@ export const HOOK_SCRIPT_NAME = "cloop-turn.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url)); // the Codex installer, its hook and its profiles
 const ROOT = path.resolve(HERE, "..", ".."); // the repository: the engine, its flow and its cards, shared by every edition
 const PROFILE_ALIASES = {
+  terra: "terra",
   town: "town",
   "town-council": "town",
   high: "high",
@@ -78,7 +79,7 @@ export async function loadProfile(profileId, sourceRoot = HERE, builders = "none
   const meta = catalog.profiles[profileId];
   if (!meta) {
     throw new CloopError(
-      `Unknown profile '${profileId}'. Use town or high.`,
+      `Unknown profile '${profileId}'. Use town, high or terra.`,
       "PROFILE"
     );
   }
@@ -254,12 +255,18 @@ async function atomicWrite(filePath, contents) {
   }
 }
 
-function posixHookCommand() {
-  return `node "$(git rev-parse --show-toplevel)/.codex/hooks/${HOOK_SCRIPT_NAME}"`;
-}
-
-function windowsHookCommand() {
-  return `powershell -NoProfile -Command "node (Join-Path (git rev-parse --show-toplevel) '.codex/hooks/${HOOK_SCRIPT_NAME}')"`;
+function hookCommand() {
+  const code = [
+    'const path = require(`node:path`), fs = require(`node:fs`)',
+    'let root = process.cwd()',
+    'while (!fs.existsSync(path.join(root, `.cloop`, `state.json`))) {',
+    '  if (root === path.dirname(root)) throw Error(`cLoop project not found`)',
+    '  root = path.dirname(root)',
+    '}',
+    'const script = path.join(root, `.codex`, `hooks`, `' + HOOK_SCRIPT_NAME + '`)',
+    'import(require(`node:url`).pathToFileURL(script).href)',
+  ].join("; ");
+  return 'node -e "' + code.replaceAll(String.fromCharCode(96), "'") + '"';
 }
 
 function isCloopHookHandler(handler) {
@@ -271,8 +278,8 @@ function isCloopHookHandler(handler) {
 function cloopHookHandler(kind) {
   return {
     type: "command",
-    command: posixHookCommand(),
-    commandWindows: windowsHookCommand(),
+    command: hookCommand(),
+    commandWindows: hookCommand(),
     statusMessage: `${HOOK_TAG}${kind}`,
     timeout: 15,
     ...(kind === "recovery" ? { additionalContextLimit: 8000 } : {}),
@@ -756,14 +763,13 @@ async function writeInstallation({
   return { dryRun: false, ...planned, state: nextState };
 }
 
-export const ADOPTION_NOTE =
-  "Next: cloop/rubric.md does not exist yet. In an existing project the first FOCUSED or FULL task starts with ADOPTION (node cloop.mjs init detects the project and enters ADOPT), so the rubric, the spec and the architecture exist before feature work. In a new project, the first task writes them in DEFINE.";
-
-function withAdoptionNote(result, inspect, paths) {
-  if (!result.dryRun && !inspect.state && !existsSync(path.join(paths.root, "cloop", "rubric.md"))) {
-    return { ...result, notes: [ADOPTION_NOTE] };
-  }
-  return result;
+function withSetupNote(result, inspect, paths) {
+  if (result.dryRun || inspect.state) return result;
+  const notes = [];
+  if (existsSync(path.join(paths.root, "cloop", "rubric.md"))) notes.push("Preserve legacy cloop/ outside this project before starting a new task.");
+  if (result.hookMode === "none") notes.push("Hooks disabled. Record user turns from the original source.");
+  else notes.push("Reopen this conversation in the same project. Review the cLoop hooks in /hooks and send a message. Compare node .cloop/cloop.mjs receipt to that new message and time.");
+  return { ...result, notes };
 }
 
 async function refuseCheapgpt(projectRoot, sourceRoot) {
@@ -778,7 +784,7 @@ async function cmdInstall(args, sourceRoot = HERE) {
   const profileId = resolveProfileId(args.profile);
   if (!profileId) {
     throw new CloopError(
-      "install requires --profile town|high",
+      "install requires --profile town|high|terra",
       "USAGE"
     );
   }
@@ -808,7 +814,7 @@ async function cmdInstall(args, sourceRoot = HERE) {
     hookMode,
     dryRun: args.dryRun,
     agentsMdLimit,
-  }).then((result) => withAdoptionNote(result, inspect, paths));
+  }).then((result) => withSetupNote(result, inspect, paths));
 }
 
 async function cmdUpdate(args, sourceRoot = HERE) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import {spawnSync} from "node:child_process";
 import path from "node:path";
 
 const START_MARKER = "<!-- cloop:managed:start -->";
@@ -50,9 +51,9 @@ function heartbeatContext(state, event) {
   const model = event && event.model ? String(event.model) : "";
   const id = turnId(event) || "unknown";
   const lines = [
-    `CLOOP HEARTBEAT: hook executed for current turn_id=${id}. CLOOP ACTIVE: profile=${state.profile} preferred_root="${state.root}" council="${state.council}" explorer="${state.explorer}" builders="${state.builders || "none"}" sha=${sha}. Apply the repository cLoop orchestration policy to this turn. If the current managed block is unavailable in active context, recover it from AGENTS.md before planning, delegation, or implementation. If asked whether the cLoop hook executed for this turn, this heartbeat is direct runtime evidence. Confirm it without falling back to "I cannot verify whether Codex ran the hook."`,
+    `CLOOP HEARTBEAT: hook executed for current turn_id=${id}. CLOOP ACTIVE: profile=${state.profile} preferred_root="${state.root}" council="${state.council}" builders="${state.builders || "none"}" sha=${sha}. Apply the repository cLoop orchestration policy to this turn. If the current managed block is unavailable in active context, recover it from AGENTS.md before planning, delegation, or implementation. If asked whether the cLoop hook executed for this turn, this heartbeat is direct runtime evidence. Confirm it without falling back to "I cannot verify whether Codex ran the hook."`,
     state.planningMode,
-    "Default this turn: state the route line first (DIRECT / FOCUSED / FULL) unless the user overrode; if cloop/state.json exists for this task, run node .cloop/cloop.mjs status and continue from its NEXT lines; otherwise FOCUSED and FULL start with node .cloop/cloop.mjs init.",
+    "For active work run node .cloop/cloop.mjs status and recover the pending decision. DIRECT or COUNCIL.",
   ];
   if (model) {
     lines.push(
@@ -67,7 +68,7 @@ function recoveryContext(state, block) {
     "CLOOP RECOVERY: SessionStart source=compact succeeded. Rehydrate and follow this exact managed cLoop policy before planning, delegation, or implementation.",
     block,
     state.planningMode,
-    "Default after recovery: run node .cloop/cloop.mjs status and continue from its NEXT lines; if the current task has no cloop/state.json, state the route line first and start FOCUSED or FULL with node .cloop/cloop.mjs init.",
+    "For active work run node .cloop/cloop.mjs status and recover the pending decision. DIRECT or COUNCIL.",
   ];
   return parts.filter(Boolean).join("\n\n");
 }
@@ -140,6 +141,13 @@ async function main() {
     return;
   }
 
+  if (typeof event.prompt === "string" && event.prompt.trim()) {
+    const result = spawnSync(process.execPath, [path.join(root, ".cloop", "cloop.mjs"), "turn"], {
+      input:event.prompt, cwd:root, encoding:"utf8", timeout:10000,
+      env:{...process.env,CLOOP_TURN_SOURCE:"hook"}
+    });
+    if(result.status!==0) return failSafe("cLoop could not record the turn. Inspect receipt and task state.");
+  }
   emitContext("UserPromptSubmit", heartbeatContext(state, event));
 }
 

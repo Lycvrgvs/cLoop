@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const EDITIONS = {
-  exp: { installer: "claude", harness: "Claude Code root and Member A; Member B, explorers and builders through the Codex CLI" },
+  exp: { installer: "claude", harness: "Claude Code root and Member A; Member B and builders through the Codex CLI" },
   claude: { installer: "claude", harness: "Claude Code: root and every role in Claude Code" },
   codex: { installer: "codex", harness: "Codex: root and every role in Codex" },
 };

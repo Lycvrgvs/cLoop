@@ -14,17 +14,9 @@ const START = '<!-- flow:start (generated from flow.json by tools/flow-diagram.m
 
 function diagram(flow) {
   const lines = ['```mermaid', 'flowchart LR'];
-  for (const [k, v] of Object.entries(flow.states)) for (const t of v.next) lines.push(`  ${k} --> ${t}`);
-  lines.push('  subgraph ladder [the ladder: rungs and the state each leads to]', '    direction LR');
-  for (const [r, v] of Object.entries(flow.rungs)) lines.push(`    ${r}["${r} (${v.state})"]`);
-  const edges = {}, nth = (n) => (n === 1 ? '' : n === 2 ? '2nd ' : n === 3 ? '3rd ' : `${n}th `);
-  for (const from of Object.keys(flow.rungs)) for (const o of ['ADVANCED', 'STALLED', 'REGRESSION']) {
-    const [n, to] = flow.ladder[from][o]; if (to === from) continue;
-    (edges[`${from}|${to}`] ||= []).push(nth(n) + o);
-  }
-  for (const [k, labels] of Object.entries(edges)) { const [from, to] = k.split('|'); lines.push(`    ${from} -->|${labels.join(', ')}| ${to}`); }
-  for (const r of Object.keys(flow.rungs)) if (r !== flow.ladder.pass) lines.push(`    ${r} -->|PASS| ${flow.ladder.pass}`);
-  lines.push(`    blocked((BLOCKED)) --> ${flow.ladder.blocked}`, '  end', '```');
+  for (const [route,step] of Object.entries(flow.routes)) lines.push('  ROOT -->|'+route+'| '+step);
+  for (const [k,targets] of Object.entries(flow.states)) for (const t of targets) lines.push('  '+k+' --> '+t);
+  lines.push('\x60\x60\x60');
   return lines.join('\n');
 }
 

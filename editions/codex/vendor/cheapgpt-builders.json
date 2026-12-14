@@ -3,9 +3,9 @@
   "edition": "codex",
   "source": {
     "package": "cheapGPT",
-    "version": "1.10.4",
+    "version": "1.11.0",
     "edition": "codex",
-    "commit": "22efe47a9d05eb6c1a99892257bc04d4b43899c3"
+    "commit": "7da89f660893a0aeb2622a3f407bc9f5087bde03"
   },
   "profiles": {
     "cheap": {
