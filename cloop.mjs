@@ -70,9 +70,13 @@ function status(){
       due.some(i=>!current(i.id)?.ready)?'run':
       due.some(readyForReview)?'ask review':'probe or narrow';
   }
-  if(s.pending) next=s.pending.rev!==rev?'invalidate':seats.every(k=>s.pending.answers[k])?'compare':'packet or answer';
+  const p=s.pending;
+  // Proposal pairs (plan, explore) close with decide; verdict pairs (review, narrow) with compare.
+  if(p) next=p.rev!==rev?'invalidate':seats.every(k=>p.answers[k])?(p.items.length?'compare':'decide'):'packet or answer';
+  // COUNCIL builders wait for a recorded plan decision, a frozen rubric (LOOP) and no open pair.
+  const buildReady=s.route==='COUNCIL'?s.state==='LOOP'&&!!s.plan?.decision&&!p:undefined;
   return {version:flow.version,task:s.task,route:s.route,state:s.state,goal:s.goal,revision:rev,
-    next:next??null,afterRubric:next==='rubric'&&s.route==='COUNCIL'?'LOOP: ask explore if alternatives need a comparison, otherwise build':undefined,
+    next:next??null,buildReady,afterRubric:next==='rubric'&&s.route==='COUNCIL'?'LOOP: ask explore if alternatives need a comparison, otherwise build':undefined,
     open:open().map(i=>i.id),outcomes:outcomes(),turn:s.turn,lastHook:s.lastHook,
     pending:s.pending && {phase:s.pending.phase,token:s.pending.token,packets:s.pending.packets,received:Object.keys(s.pending.answers)},
     actors:s.actors,reason:s.stop};

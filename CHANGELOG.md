@@ -2,6 +2,13 @@
 
 Other tools may detect and cleanly remove a cLoop install by its footprint: the managed block markers in the policy file, the fields of `.cloop/state.json` (including `codexPermission`, whether cLoop added the `Bash(codex exec:*)` permission), the hook tags, the engine folder's file set, and the header of the legacy root `cloop.mjs`. Each release lists what it changes in that footprint.
 
+## 1.5.1
+
+Correct the COUNCIL sequencing. A finished plan or explore pair now asks for `decide`, not `compare`; review and narrow pairs still close with `compare`. `status` reports `buildReady` on COUNCIL tasks: true only after a recorded plan decision, a frozen rubric and no open pair. The root card states the host order (plan pair, decide, rubric, optional explore pair and decide, then build) and holds builders until `buildReady` is true. The engine reports readiness; it cannot stop a host dispatch.
+
+- Builders stay on cheapGPT 1.11.0.
+- Footprint: managed block markers, hook tags, hook scripts, `.cloop/state.json` fields and the engine folder's file set are unchanged. `packageVersion` becomes `1.5.1`; the managed block text and its hashes follow the root card. Tasks saved by 1.5.0 continue.
+
 ## 1.5.0
 
 Give a clear task a direct path. When a decision deserves a second perspective, two independent council members define success and judge the result separately. If they disagree, isolate the disputed claim and test what would settle it.

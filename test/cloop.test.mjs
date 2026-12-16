@@ -162,3 +162,36 @@ test('one execution covers exact and interpreted work with separate intact seat 
   assert.equal(ok('audit').events.filter(e=>e.run?.ready).length,1);
   function resultForLabel(){return {id:'label',status:'MET',basis:'Total 5'};}
 });
+
+test('status names decide for proposal pairs and holds builders until decision and rubric',t=>{
+  const {ok,fail,run,build}=setup(t);
+  const ready=()=>ok('status').buildReady;
+  ok('init','COUNCIL','sum CLI');
+  assert.equal(ready(),false);
+  let token=ok('ask','plan','what matters?').pending.token;
+  for(const [seat,id] of [['A','p1'],['B','p2']])ok('answer',token,seat,id,facts);
+  const paired=ok('status');
+  assert.equal(paired.next,'decide');assert.equal(paired.buildReady,false);
+  assert.match(fail('compare').error,/decide/);
+  assert.equal(ok('decide','exact sum with clear label').next,'rubric');
+  assert.equal(ready(),false);
+  assert.equal(ok('rubric',[criterion,label]).buildReady,true);
+  token=ok('ask','explore','what form?').pending.token;
+  assert.equal(ready(),false);
+  for(const [seat,id] of [['A','e1'],['B','e2']])ok('answer',token,seat,id,facts);
+  assert.equal(ok('status').next,'decide');
+  assert.equal(ok('decide','short label').buildReady,true);
+  build();run();run('label');
+  token=ok('ask','review').pending.token;
+  for(const [seat,id] of [['A','r1'],['B','r2']])ok('answer',token,seat,id,[result('label')]);
+  assert.equal(ok('status').next,'compare');
+  fail('decide','not for verdicts');
+  ok('compare');
+  assert.equal(ok('escalate','premise failed').buildReady,false);
+});
+test('DIRECT status carries no builder gate',t=>{
+  const {ok}=setup(t);
+  ok('init','DIRECT','sum CLI');
+  assert.equal(ok('status').buildReady,undefined);
+  assert.equal(ok('rubric',[criterion]).next,'build');
+});

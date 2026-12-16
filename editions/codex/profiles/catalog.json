@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "packageVersion": "1.5.0",
+  "packageVersion": "1.5.1",
   "harness": "codex",
   "edition": "codex",
   "buildersSource": {

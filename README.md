@@ -1,10 +1,10 @@
 # cLoop · Council Loop
 
-Version 1.5.0. Define success together, judge separately, and settle disagreements through evidence. A clear local change can take DIRECT. A consequential choice goes to two independent readers. The root builds, verifies and asks for acceptance.
+Version 1.5.1. Define success together, judge separately, and settle disagreements through evidence. A clear local change can take DIRECT. A consequential choice goes to two independent readers. The root builds, verifies and asks for acceptance.
 
 ## Install in a clean target
 
-Download [cLoop 1.5.0](https://github.com/Lycvrgvs/cLoop/releases/download/v1.5.0/cloop-1.5.0.zip) and extract it outside your project. Use Node 22 or newer. Run these commands from your project, replacing /path/to/package with the extracted folder.
+Download [cLoop 1.5.1](https://github.com/Lycvrgvs/cLoop/releases/download/v1.5.1/cloop-1.5.1.zip) and extract it outside your project. Use Node 22 or newer. Run these commands from your project, replacing /path/to/package with the extracted folder.
 
     node /path/to/package/install.mjs install --edition codex --profile terra --project .
     node /path/to/package/install.mjs doctor --project .
