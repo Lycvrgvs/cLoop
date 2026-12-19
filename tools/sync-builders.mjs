@@ -3,16 +3,20 @@
 //
 //   node tools/sync-builders.mjs --cheapgpt <cheapGPT checkout at a pinned commit>
 //
-// Each cLoop edition takes its builders from the cheapGPT edition of the same name (exp, claude, codex), read from
-// <checkout>/editions/<edition>/profiles/roles.json (cheapGPT 1.10.4 and later). The commit recorded is the checkout's
-// HEAD. The installer never fetches anything; it reads only the vendored files.
+// Each cLoop edition takes its builders from the matching cheapGPT edition, read from
+// <checkout>/editions/<cheapGPT edition>/profiles/roles.json (cheapGPT 1.10.4 and later). Every edition shares its
+// name. Fusion was called exp before cLoop 1.5.2 and cheapGPT 1.11.1; an older cheapGPT checkout still has
+// editions/exp. The commit recorded is the checkout's HEAD. The installer never fetches anything; it reads only the
+// vendored files.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const EDITIONS = ["exp", "claude", "codex"];
+export const EDITIONS = ["fusion", "claude", "codex"];
+// cLoop edition -> the cheapGPT edition names it accepts, current name first.
+export const CHEAPGPT_EDITIONS = { fusion: ["fusion", "exp"], claude: ["claude"], codex: ["codex"] };
 const BUILDER_IDS = ["cheap", "cheap-100"];
 
 function fail(message) {
@@ -23,7 +27,9 @@ function fail(message) {
 export function buildVendor(roles, edition, commit) {
   if (roles.package !== "cheapGPT") fail(`the roles file is not cheapGPT's editions/${edition}/profiles/roles.json`);
   if (roles.schemaVersion !== 1) fail(`unsupported roles schemaVersion ${roles.schemaVersion}`);
-  if (roles.edition !== edition) fail(`cLoop ${edition} takes builders from cheapGPT ${edition}, but this roles file is from ${roles.edition}`);
+  const accepted = CHEAPGPT_EDITIONS[edition];
+  if (!accepted) fail(`unknown cLoop edition ${edition}`);
+  if (!accepted.includes(roles.edition)) fail(`cLoop ${edition} takes builders from cheapGPT ${accepted.join(" (formerly ")}${accepted.length > 1 ? ")" : ""}, but this roles file is from ${roles.edition}`);
   if (!/^[0-9a-f]{40}$/.test(commit)) fail("--commit must be a full 40-character commit sha");
   const profiles = {};
   for (const id of BUILDER_IDS) {
@@ -54,12 +60,13 @@ function main() {
   if (head.status !== 0) fail(`${checkout} is not a git checkout of cheapGPT`);
   const lines = [];
   for (const edition of EDITIONS) {
-    const file = path.join(checkout, "editions", edition, "profiles", "roles.json");
-    if (!existsSync(file)) fail(`missing ${file}; check out cheapGPT 1.10.4 or later`);
+    const dirs = CHEAPGPT_EDITIONS[edition].map((name) => path.join(checkout, "editions", name, "profiles", "roles.json"));
+    const file = dirs.find((f) => existsSync(f));
+    if (!file) fail(`missing ${dirs.join(" or ")}; check out cheapGPT 1.10.4 or later`);
     const vendor = buildVendor(JSON.parse(readFileSync(file, "utf8")), edition, commit);
     mkdirSync(path.join(REPO, "editions", edition, "vendor"), { recursive: true });
     writeFileSync(path.join(REPO, "editions", edition, "vendor", "cheapgpt-builders.json"), JSON.stringify(vendor, null, 2) + "\n");
-    lines.push(`${edition} <- cheapGPT ${vendor.source.version} ${edition}`);
+    lines.push(`${edition} <- cheapGPT ${vendor.source.version} ${vendor.source.edition}`);
   }
   process.stdout.write(`sync-builders.mjs: OK ${lines.join("; ")} at ${commit.slice(0, 7)}\n`);
 }

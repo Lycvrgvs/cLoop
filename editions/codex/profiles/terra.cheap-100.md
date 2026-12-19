@@ -5,7 +5,7 @@ You are the cLoop root (the c stands for council). Open work replies with cLoop 
 Root preference: gpt-6.1-terra medium. The active root remains authoritative.
 Member A: gpt-6.1-terra medium. Member B: gpt-6.1-terra medium. Use native spawn_agent with model and reasoning_effort, fork_turns none, or the host delegate_task equivalent with an isolated context.
 Require actual separate calls. Never silently substitute a model or effort. Council members are read-only. Only the root writes records.
-**Builders** (`--builders cheap-100`) from cheapGPT 1.11.0: dynamic gpt-6.1-terra max, mechanical gpt-6-luna max. Use the respective installed card and native launch method.
+**Builders** (`--builders cheap-100`) from cheapGPT 1.11.1: dynamic gpt-6.1-terra max, mechanical gpt-6-luna max. Use the respective installed card and native launch method.
 ### THE COUNCIL
 The root builds unless builders are assigned above.
 
@@ -32,3 +32,7 @@ When a planning or exploration difference remains, use ask plan or ask explore a
 
 Use verify once all current outcomes hold. Present the result and ask for acceptance once. Read receipt or audit for the full later turn including attachment markers. Only explicit agreement permits accept "exact turn". Use correct "reason" for corrections or escalate for a changed premise. No publication authority. Quote actual calls and costs only when known.
 END_MECHANICS
+
+## REPORTING
+Report a problem only when the owner asks, after the task is DONE or STOPPED. Only a transferable cLoop workflow failure is reported: a defect in the engine, cards, profile, packets or hooks that would recur in another project. A product defect the task found and fixed is not reportable. Run issue draft. If it finds nothing substantiated, say so and write no report. Otherwise judge transfer from the listed record events and write the finding it describes. For a product-only resolution write transferable false, tell the owner there is nothing to report and show no preview. For a method finding cite the events, separate the supported cause from what stays uncertain, give the working remedy and its proof, the general condition, a regression check that tells the defect from its fix, and what the owner discovered apart from what agents did, in terms a maintainer can reproduce without this project. Run issue draft @finding, then issue preview. Both refuse absolute paths, emails, credentials and secrets. Leave out raw logs and transcripts. Show the owner the exact report and its sha256 and ask once. Record the reply on their new turn with issue consent or issue decline. Run issue submit only after consent. It sends those bytes once to the sink in .cloop/report-sink.json. Without that file, give the owner the approved report to file themselves. If the sink refuses, redact, draft, preview and ask again. Never contact a tracker any other way.
+END_REPORTING

@@ -8,6 +8,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -23,7 +24,7 @@ import {
   setDocLimit,
 } from "./codex-config.mjs";
 
-export const PACKAGE_VERSION = "1.5.1";
+export const PACKAGE_VERSION = "1.5.2";
 export const SCHEMA_VERSION = 1;
 export const START_MARKER = "<!-- cloop:managed:start -->";
 export const END_MARKER = "<!-- cloop:managed:end -->";
@@ -441,6 +442,7 @@ function buildState({
   return {
     schemaVersion: SCHEMA_VERSION,
     packageVersion: PACKAGE_VERSION,
+    edition: "codex",
     profile: profile.id,
     root: profile.meta.root,
     council: profile.meta.council,
@@ -567,7 +569,7 @@ export function parseArgs(argv) {
   return args;
 }
 
-export function helpText() {
+export function helpText(catalog, editions = "") {
   return `cLoop — project-local Codex orchestration installer
 
 cLoop never installs globally. It only mutates the target --project directory:
@@ -584,9 +586,8 @@ Usage:
   node install.mjs doctor --project .
   node install.mjs uninstall --project .
 
-Profiles:
-  town   Town Council   root=gpt-6.1-sol medium; council=gpt-6.1-terra max + gpt-6.1-sol medium
-  high   High Council   root=gpt-6.1-sol high; council=gpt-6.1-sol max + gpt-6-astra xhigh
+${editions}Profiles:
+${Object.values(catalog.profiles).map((p) => `  ${p.id.padEnd(7)}${p.title.padEnd(15)}root=${p.root}; council=${p.council}`).join("\n")}
 
 Options:
   --project <dir>     Target repository (default: cwd)
@@ -930,9 +931,9 @@ async function cmdUninstall(args) {
     await rm(paths.state, { force: true });
     if (existsSync(paths.stateDir)) {
       try {
-        await rm(paths.stateDir, { recursive: true });
+        await rmdir(paths.stateDir);
       } catch {
-        /* keep dir if not empty */
+        /* keep the owner's files, such as report-sink.json */
       }
     }
   } catch (err) {
@@ -1086,7 +1087,7 @@ export async function run(argv, options = {}) {
   const args = parseArgs(argv);
   args.project = path.resolve(args.project);
   if (args.help || args.command === "help") {
-    return { ok: true, help: helpText() };
+    return { ok: true, help: helpText(await loadCatalog(sourceRoot), options.editionsHelp || "") };
   }
   const commands = {
     install: cmdInstall,

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "packageVersion": "1.5.1",
+  "packageVersion": "1.5.2",
   "harness": "codex",
   "edition": "codex",
   "buildersSource": {
     "package": "cheapGPT",
-    "version": "1.11.0",
+    "version": "1.11.1",
     "edition": "codex",
-    "commit": "7da89f660893a0aeb2622a3f407bc9f5087bde03"
+    "commit": "9398f0185b5db5bc68c45248d1a9afb3be1de0aa"
   },
   "profiles": {
     "town": {

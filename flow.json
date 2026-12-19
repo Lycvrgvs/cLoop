@@ -1,5 +1,5 @@
 {
-  "version": "1.5.1",
+  "version": "1.5.2",
   "routes": {"DIRECT":"BRIEF","COUNCIL":"PLAN"},
   "states": {
     "BRIEF":["LOOP","PLAN","STOPPED"],

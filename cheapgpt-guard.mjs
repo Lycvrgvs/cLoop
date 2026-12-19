@@ -5,7 +5,9 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-// Each cLoop edition pairs with the cheapGPT edition of the same name (same root and invocation).
+// Each cLoop edition pairs with the cheapGPT edition of the same name, which has the same root and invocation. Fusion
+// was called exp before cLoop 1.5.2 and cheapGPT 1.11.1; the old name maps to fusion.
+export const CHEAPGPT_EDITION = { fusion: "fusion", claude: "claude", codex: "codex", exp: "fusion" };
 const MARKER = "cheapgpt:managed";
 const BUILDER_PROFILES = ["cheap", "cheap-100"];
 
@@ -57,11 +59,14 @@ export async function detectCheapgpt(projectRoot) {
   return { found, state };
 }
 
-// The cheapGPT edition that wrote this state, when the state says enough to tell.
+// The cheapGPT edition that wrote this state, in cheapGPT's own name, when the state says enough to tell. cheapGPT
+// 1.11.1 records it; an older state is read from its instruction file and codex permission.
 export function cheapgptEditionOf(state) {
   if (!state || typeof state !== "object") return null;
+  if (state.edition === "exp") return "fusion";
+  if (Object.values(CHEAPGPT_EDITION).includes(state.edition)) return state.edition;
   if (state.instructionFile === "AGENTS.md") return "codex";
-  if (state.instructionFile === "CLAUDE.md") return state.codexPermission ? "exp" : "claude";
+  if (state.instructionFile === "CLAUDE.md") return state.codexPermission ? "fusion" : "claude";
   return null;
 }
 
@@ -76,10 +81,12 @@ export function cheapgptMessage({ found, state }, cloopEdition) {
   } else {
     lines.push("- Keep cLoop: first remove cheapGPT with its own installer, from the edition that installed it: node /path/to/cheapGPT/install.mjs uninstall --project .");
   }
-  if (edition === cloopEdition && BUILDER_PROFILES.includes(profile)) {
+  const pair = CHEAPGPT_EDITION[cloopEdition] || cloopEdition;
+  if (cloopEdition === "exp") cloopEdition = "fusion";
+  if (edition === pair && BUILDER_PROFILES.includes(profile)) {
     lines.push(`  then rerun this command with --builders ${profile} to keep cheapGPT's ${profile} builders inside cLoop.`);
   } else {
-    lines.push(`  cheapGPT's builders are available inside cLoop with --builders cheap|cheap-100 (this ${cloopEdition} edition takes them from cheapGPT ${cloopEdition}); ask the user which, if any.`);
+    lines.push(`  cheapGPT's builders are available inside cLoop with --builders cheap|cheap-100 (this ${cloopEdition} edition takes them from cheapGPT ${pair}); ask the user which, if any.`);
   }
   lines.push("- Keep cheapGPT alone: do not install cLoop here.");
   return lines.join("\n");

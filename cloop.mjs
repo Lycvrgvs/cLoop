@@ -2,6 +2,8 @@
 import fs from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 
 const read = p => fs.readFileSync(p,'utf8').replace(/^\uFEFF/,'');
 const local = p => new URL(p, import.meta.url);
@@ -25,7 +27,10 @@ const help = {
   work:['build ACTOR "changes"','run ID[,ID...] -- executable args... (emit raw observations for every listed ID)','ask review','ask narrow ID "precise distinguishing question"'],
   verdict:[{id:'ID',status:'MET|NOT_MET|UNVERIFIED',basis:'specific evidence',case:'required for NOT_MET'}],
   recovery:['probe ID -- executable args...','note "reason"','correct "reason"','stop "reason"'],
-  finish:['verify','accept "exact later reply"','status','report','audit']
+  finish:['verify','accept "exact later reply"','status','report','audit'],
+  issue:{when:'only after the task is DONE or STOPPED, when the owner asks to report a problem met; only a transferable cLoop workflow failure is reported, never a product-only defect',
+    steps:['issue draft (lists citable record events and the finding schema)','issue draft @cloop/issue/finding.json (transferable false ends reporting)','issue preview','issue consent "exact owner reply" | issue decline "exact owner reply"','issue submit'],
+    sink:'.cloop/report-sink.json {"command":[argv],"preview":[optional argv],"consent":"optional path"}; without it nothing leaves the project'}
 };
 
 // Include untracked inputs. State and tool files are outside the candidate.
@@ -202,6 +207,258 @@ function run(){
   if(!ready) process.exitCode=1;
   rev=after;
 }
+// Issue reports, only after the task is resolved (DONE or STOPPED) and only for a transferable cLoop workflow failure,
+// never for the product defect the task fixed. issue draft lists this task's citable record events; the root states
+// its judgment in a finding that cites them, and issue draft @finding.json renders the only report issue preview
+// accepts. preview stores the exact bytes with their sha256 after a redaction scan; consent or decline quotes the
+// owner's new turn and binds to that sha256; submit sends those bytes once to the sink configured in
+// .cloop/report-sink.json. Without that file nothing leaves the project: the owner files the approved report.
+const ISSUE_DIR=dir+'/issue', SINK='.cloop/report-sink.json';
+const LEAKS=[
+  ['absolute path',/(?:\b[A-Za-z]:[\\/](?:Users|home|Documents)|\/(?:Users|home)\/)[^\s'"`)]+/g],
+  ['email address',/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g],
+  ['credential',/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abp]-[\w-]{10,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/g],
+  ['secret assignment',/\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}/gi],
+];
+// Beyond what a sink checks: this machine's project, home and temp folders in native, slash and MSYS (/c/...) form,
+// and other absolute system paths.
+const localRoots=()=>[...new Set([process.cwd(),os.homedir(),os.tmpdir()].filter(p=>p&&p.length>3)
+  .flatMap(p=>{const slash=p.replaceAll('\\','/');return [p,slash,slash.replace(/^([A-Za-z]):/,(_,d)=>'/'+d.toLowerCase())];}))].sort((x,y)=>y.length-x.length);
+const SYSTEM_PATH=/(?<![\w.~-])\/(?:tmp|var|private|opt|mnt|srv|root|[a-z])\/[^\s'"`)]+/g;
+function leaks(body){
+  const found=[];
+  for(const [kind,re] of LEAKS)for(const m of body.matchAll(re))found.push({kind,at:m.index,sample:m[0].slice(0,6)+'…'});
+  for(const root of localRoots()){const at=body.indexOf(root);if(at>=0)found.push({kind:'local path',at,sample:root.slice(0,6)+'…'});}
+  for(const m of body.matchAll(SYSTEM_PATH))found.push({kind:'local path',at:m.index,sample:m[0].slice(0,6)+'…'});
+  return found;
+}
+function redact(value,max=240){
+  let out=String(value??'');
+  for(const root of localRoots())out=out.split(root).join('<project>');
+  for(const [kind,re] of LEAKS)out=out.replace(re,'<'+kind+'>');
+  out=out.replace(SYSTEM_PATH,'<path>').replace(/\s+/g,' ').trim();
+  return out.length>max?out.slice(0,max)+'…':out;
+}
+function insideProject(rel){
+  const full=path.resolve(rel),root=path.resolve('.');
+  check(full.startsWith(root+path.sep),SINK+' may only name paths inside the project: '+rel);
+}
+function sinkConfig(){
+  if(!fs.existsSync(SINK))return null;
+  let cfg;
+  try{cfg=JSON.parse(read(SINK));}catch(e){throw Error(SINK+' is not valid JSON: '+e.message);}
+  const argv=x=>Array.isArray(x)&&x.length>0&&x.every(text);
+  check(argv(cfg?.command),SINK+': command must be a nonempty argument array; the report goes to its stdin');
+  check(cfg.preview===undefined||argv(cfg.preview),SINK+': preview must be an argument array');
+  const i=cfg.command.indexOf('--consent');
+  const consent=cfg.consent??(i>=0?cfg.command[i+1]:null);
+  if(consent)insideProject(consent);
+  return {command:cfg.command,preview:cfg.preview??null,consent};
+}
+const taskEvents=()=>fs.existsSync(log)?read(log).split('\n').filter(Boolean).map(l=>JSON.parse(l)).filter(e=>e.task===s.task):[];
+const firstLine=v=>redact(String(v??'').split('\n').map(x=>x.trim()).find(Boolean)??'',200);
+const shown=argv=>redact((argv||[]).map(x=>/[\\/]/.test(x)&&path.isAbsolute(x)?path.basename(x):x).join(' '),160);
+// The citable events: refusals, failed runs and probes, council verdicts that found a violation or split, the root's
+// recoveries, and the owner's turns during the work. Turns after the task closed (asking for this report, consenting)
+// are not part of the problem, and neither is the acceptance.
+function evidenceEvents(){
+  const list=[];
+  let closed=false;
+  taskEvents().forEach((e,i)=>{
+    const n=i+1,at=(e.time||'').slice(11,19),put=line=>list.push({n,line:at+' '+line});
+    if(e.command!=='issue'){
+      if(e.refusal)put('the engine refused `'+e.command+'`: '+redact(e.refusal,200));
+      else if(e.command==='turn'&&!closed&&e.prompt!==s.acceptance)put('owner turn: "'+redact(e.prompt,200)+'"');
+      else if(e.run&&(e.run.exit!==0||e.run.error||!e.run.ready))
+        put(e.command+' '+(e.ids||[e.args?.[0]]).join(',')+' `'+shown(e.run.command)+'` '+(e.run.error?'failed to run: '+redact(e.run.error,160):
+          e.run.after!==e.run.revision?'changed the candidate while it ran':e.run.exit!==0?'exited '+e.run.exit+': '+firstLine(e.run.stderr||e.run.stdout):'produced no output'));
+      else if(e.command==='compare'&&e.comparison?.items?.length){
+        const seat=k=>e.comparison.answers?.[k]?.result||[];
+        const found=e.comparison.items.map(item=>seats.map(k=>[k,seat(k).find(v=>v?.id===item.id)])).filter(pair=>
+          pair.some(([,v])=>v?.status==='NOT_MET')||new Set(pair.map(([,v])=>v?.status)).size>1);
+        if(found.length)put('council '+e.comparison.phase+': '+found.map(pair=>pair[0][1]?.id+' '+pair.map(([k,v])=>k+' '+v?.status+
+          (v?.status==='NOT_MET'?' ('+redact(v.case,120)+')':'')).join(', ')).join('; '));
+      }
+      else if(['correct','escalate','invalidate','stop'].includes(e.command))put(e.command+' by the root: '+redact(e.args.join(' '),200));
+    }
+    if(['DONE','STOPPED'].includes(e.after)&&!e.refusal)closed=true;
+  });
+  return list;
+}
+const FINDING={transferable:'true only for a cLoop workflow failure that would recur in another project; false for a product-only defect',
+  judgment:'why it transfers to other projects, or why it is product-only',title:'one line naming the workflow failure',
+  goal:'what the workflow step was meant to achieve, stated without this project',evidence:['numbers of the listed record events that show it'],
+  sequence:[{action:'what was done, in reproducible terms',expected:'what the workflow should have done',observed:'what it did'}],
+  cause:{supported:'the earliest cause the cited events support',evidence:['subset of evidence'],uncertainty:'what the record leaves open, or none'},
+  remedy:{change:'the step, change or workaround that worked',proof:'the observation showing it worked'},
+  condition:'the general condition under which it recurs',regression:{check:'a check that tells the defect apart from its fix',before:'its result with the defect',after:'its result once fixed'},
+  attribution:{owner:'what the owner discovered or decided',agents:'what the root, council members and builders did'}};
+// The installation the report names. A public profile is named only while the installed policy block is the one the
+// installer recorded. A block changed afterwards (a local trial override, a hand edit) is reported as a local policy,
+// so a report never credits a local trial to a public profile.
+const MANAGED=['<!-- cloop:managed:start -->','<!-- cloop:managed:end -->'];
+function installed(){
+  let st;
+  try{st=JSON.parse(read('.cloop/state.json'));}catch{return 'no recorded installation (edition and profile unknown)';}
+  // state.edition from 1.5.2; an older state is read from its install (fusion was called exp before 1.5.2).
+  const edition=st.edition?(st.edition==='exp'?'fusion':st.edition):st.instructionFile==='AGENTS.md'?'codex':st.codexPermission||/\+ gpt-/.test(st.council||'')?'fusion':'claude';
+  const builders=!st.builders||st.builders==='none'?'the root builds':st.builders+' builders from cheapGPT '+(st.buildersSource?.version||'unknown');
+  let block=null;
+  try{
+    const body=read(st.instructionFile||'CLAUDE.md'),start=body.indexOf(MANAGED[0]),end=body.indexOf(MANAGED[1]);
+    if(start>=0&&end>start){
+      let stop=end+MANAGED[1].length;
+      if(body[stop]==='\r')stop++;
+      if(body[stop]==='\n')stop++;
+      block=body.slice(start,stop);
+    }
+  }catch{}
+  const pub=!!block&&[block,block.replace(/\r\n/g,'\n')].some(x=>digest(x)===st.managedBlockSha256);
+  return edition+' edition, '+(pub?'public '+st.profile+' profile':'local policy (the installed '+st.profile+' profile changed after installation; not a public profile)')+', '+builders;
+}
+function renderFinding(f){
+  const say=(v,name)=>{check(text(v),'The finding needs '+name+' (see the schema from issue draft)');return v.trim();};
+  const obj=(v,name)=>{check(v&&typeof v==='object'&&!Array.isArray(v),'The finding needs '+name+' as an object');return v;};
+  const listed=new Map(evidenceEvents().map(e=>[e.n,e.line]));
+  const refs=(v,name)=>{
+    check(Array.isArray(v)&&v.length&&v.every(n=>Number.isInteger(n)),'The finding needs '+name+' as a nonempty array of event numbers');
+    for(const n of v)check(listed.has(n),name+' cites event '+n+', which is not a citable event of this task. Run issue draft for the list');
+    return [...new Set(v)];
+  };
+  const evidence=refs(f.evidence,'evidence'),cause=obj(f.cause,'cause'),causeRefs=refs(cause.evidence,'cause.evidence');
+  check(causeRefs.every(n=>evidence.includes(n)),'cause.evidence must be part of evidence');
+  check(Array.isArray(f.sequence)&&f.sequence.length,'The finding needs sequence as a nonempty array of {action, expected, observed}');
+  const steps=f.sequence.map((x,i)=>[(i+1)+'. '+say(x?.action,'sequence['+i+'].action'),
+    '   Expected: '+say(x.expected,'sequence['+i+'].expected'),'   Observed: '+say(x.observed,'sequence['+i+'].observed')].join('\n'));
+  const remedy=obj(f.remedy,'remedy'),regression=obj(f.regression,'regression'),who=obj(f.attribution,'attribution');
+  return ['# '+say(f.title,'title'),'',
+    'cLoop '+flow.version+', '+installed()+'; '+s.route+' route, task '+(s.state==='DONE'?'accepted by the owner':'stopped')+'.','',
+    '## Goal',say(f.goal,'goal'),'',
+    '## Steps to reproduce',...steps,'',
+    '## Cause','Supported by events '+causeRefs.map(n=>'#'+n).join(', ')+': '+say(cause.supported,'cause.supported'),
+    'Uncertain: '+say(cause.uncertainty,'cause.uncertainty'),'',
+    '## Remedy and proof',say(remedy.change,'remedy.change'),'Proof: '+say(remedy.proof,'remedy.proof'),'',
+    '## General condition',say(f.condition,'condition'),'Why it transfers: '+say(f.judgment,'judgment'),'',
+    '## Regression check',say(regression.check,'regression.check'),'With the defect: '+say(regression.before,'regression.before'),
+    'Once fixed: '+say(regression.after,'regression.after'),'',
+    '## Who did what','Owner: '+say(who.owner,'attribution.owner'),'Agents: '+say(who.agents,'attribution.agents'),'',
+    '## Engine record',...evidence.map(n=>'- #'+n+' '+listed.get(n)),''].join('\n');
+}
+function draftIssue(source){
+  const listed=evidenceEvents(),draftFile=ISSUE_DIR+'/draft.md';
+  if(!source){
+    if(!listed.length)return {substantiated:false,state:s.state,
+      message:'Nothing substantiated to report: this task record has no refusal, failed run or probe, council violation or split, correction, escalation, invalidation, stop or owner turn during the work. Tell the owner so instead of writing a report.'};
+    return {substantiated:'judge',events:listed,finding:FINDING,
+      next:'Report only a transferable cLoop workflow failure: a defect in the engine, cards, profile, packets or hooks that would recur in another project. '+
+        'A product defect the task found and fixed is not reportable. Write your judgment as JSON with this schema under cloop/issue/ and run issue draft @that-file. '+
+        'For a product-only resolution write {"transferable": false, "judgment": "why"}: nothing is drafted or previewed. State facts so a maintainer can reproduce them without this project; no absolute paths, emails, credentials, raw logs or transcripts.'};
+  }
+  check(source.startsWith('@'),'issue draft [@finding.json]');
+  let f;
+  try{f=json(source);}catch(e){throw Error(e.message+' '+help.input);}
+  check(f&&typeof f==='object'&&typeof f.transferable==='boolean','The finding needs "transferable": true or false');
+  check(text(f.judgment),'The finding needs judgment: why it transfers, or why it is product-only');
+  fs.rmSync(draftFile,{force:true});
+  if(!f.transferable){
+    s.issue={status:'product-only',judgment:redact(f.judgment,400),at:event.time};
+    return {substantiated:false,method:false,judgment:s.issue.judgment,
+      message:'Product-only resolution: no transferable cLoop workflow failure. Tell the owner there is nothing to report upstream; show no report preview.'};
+  }
+  const body=renderFinding(f),found=leaks(body);
+  if(found.length){process.exitCode=1;return {leaks:found,next:'Redact these details from the finding (project-relative terms, no emails, credentials, raw logs or transcripts) and run issue draft again.'};}
+  fs.mkdirSync(ISSUE_DIR,{recursive:true});
+  fs.writeFileSync(draftFile,body);
+  s.issue={status:'drafted',draftSha:digest(body),at:event.time};
+  return {substantiated:true,method:true,draft:draftFile,report:body,
+    next:'Read the draft against the record. To change it, revise the finding and run issue draft again. Then issue preview.'};
+}
+function reportText(source){
+  check(!source||source==='@'+ISSUE_DIR+'/draft.md','issue preview takes only the draft rendered by issue draft @finding.json. To change the report, revise the finding and draft again.');
+  check(s.issue?.draftSha&&s.issue.status!=='product-only',s.issue?.status==='product-only'?
+    'Product-only resolution: there is no method finding to preview. Tell the owner nothing is reported.':
+    'No method finding drafted: run issue draft, judge transfer, then issue draft @finding.json');
+  const body=fs.existsSync(ISSUE_DIR+'/draft.md')?fs.readFileSync(ISSUE_DIR+'/draft.md','utf8'):'';
+  check(digest(body)===s.issue.draftSha,'The draft changed after issue draft. Revise the finding and draft again');
+  return body;
+}
+function ownerReply(sub){
+  check(s.issue?.status==='previewed','Preview the report first: issue preview, then ask the owner once');
+  check(s.turn>s.issue.previewTurn,'Show the preview and quote the owner\'s new turn exactly');
+  check(args.length===2&&b===s.prompt,'Quote the owner\'s new turn exactly as one argument. Recorded turn: '+JSON.stringify(s.prompt));
+  check(digest(fs.readFileSync(s.issue.file,'utf8'))===s.issue.sha256,'The previewed report changed after the preview. Preview again and ask again');
+  return {approved:sub==='consent',by:'owner',sha256:s.issue.sha256,at:event.time,reply:s.prompt,turn:s.turn,task:s.task};
+}
+function issue(){
+  check(['DONE','STOPPED'].includes(s.state),'Report a problem only after it is resolved: accept or stop the task first');
+  if(a==='draft')return draftIssue(b);
+  if(a==='preview'){
+    const body=reportText(b);
+    check(text(body),'Empty report');
+    const sha=digest(body),found=leaks(body),cfg=sinkConfig();
+    if(cfg?.preview){
+      const r=spawnSync(cfg.preview[0],cfg.preview.slice(1),{input:body,encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+      event.sinkPreview={command:cfg.preview,exit:r.status,stdout:r.stdout,stderr:r.stderr,error:r.error?.message};
+      check(!r.error&&r.status===0,'The sink preview failed: '+(r.error?.message||r.stderr||r.status));
+      let seen;
+      try{seen=JSON.parse(r.stdout);}catch{throw Error('The sink preview did not print JSON');}
+      check(seen.sha256===sha,'The sink preview hashed different bytes ('+seen.sha256+' != '+sha+')');
+      for(const leak of seen.leaks||[])found.push({...leak,by:'sink'});
+    }
+    if(found.length){
+      process.exitCode=1;
+      return {sha256:sha,leaks:found,consentable:false,
+        next:'Redact these details (project-relative paths, no emails, credentials, raw logs or transcripts) and preview again. Do not ask for consent on this text.'};
+    }
+    fs.mkdirSync(ISSUE_DIR,{recursive:true});
+    const report=ISSUE_DIR+'/'+sha+'.md';
+    fs.writeFileSync(report,body);
+    s.issue={status:'previewed',draftSha:s.issue.draftSha,sha256:sha,bytes:Buffer.byteLength(body),file:report,previewTurn:s.turn,previewedAt:event.time};
+    return {sha256:sha,bytes:s.issue.bytes,report:body,leaks:[],
+      sink:cfg?'configured in '+SINK+': '+cfg.command.join(' '):'none: nothing is sent; after consent the owner files this report themselves',
+      next:'Show the owner this exact report and its sha256 and ask once whether to send it. On their reply use issue consent "exact reply" or issue decline "exact reply". Never submit without consent.'};
+  }
+  if(a==='consent'){
+    const record=ownerReply('consent'),cfg=sinkConfig(),files=[ISSUE_DIR+'/consent-'+record.sha256+'.json'];
+    if(cfg?.consent)files.push(cfg.consent);
+    for(const target of files){
+      fs.mkdirSync(path.dirname(path.resolve(target)),{recursive:true});
+      fs.writeFileSync(target,JSON.stringify(record,null,1)+'\n');
+    }
+    s.issue={...s.issue,status:'consented',consent:record,consentFiles:files};
+    return {consented:record.sha256,files,next:cfg?'issue submit sends exactly the previewed bytes once':'No sink is configured: give the owner '+s.issue.file+' to file themselves'};
+  }
+  if(a==='decline'){
+    const record=ownerReply('decline');
+    s.issue={...s.issue,status:'declined',decision:record};
+    return {declined:record.sha256,sent:false,next:'Nothing was sent and no consent was recorded. Do not ask again unless the owner asks.'};
+  }
+  check(a==='submit','issue draft [@finding.json] | preview | consent "exact reply" | decline "exact reply" | submit');
+  check(s.issue?.status==='consented',s.issue?.status==='submitted'?'Already submitted; one consent sends once':
+    'Submit needs the owner\'s consent to the previewed report: issue preview, ask, then issue consent');
+  const cfg=sinkConfig();
+  check(cfg,'No report sink is configured ('+SINK+'). cLoop never contacts a tracker by itself: give the owner '+s.issue.file+' to file themselves.');
+  const body=fs.readFileSync(s.issue.file,'utf8'),sha=digest(body);
+  check(sha===s.issue.sha256&&s.issue.consent?.sha256===sha,'The report changed after consent. Preview again and ask again');
+  check(!leaks(body).length,'The report holds private details. Redact, preview again and ask again');
+  if(cfg.consent){
+    let given=null;
+    try{given=JSON.parse(read(cfg.consent));}catch{}
+    check(given?.sha256===sha&&given.approved===true,'The consent record at '+cfg.consent+' does not cover this report. Ask again');
+  }
+  const r=spawnSync(cfg.command[0],cfg.command.slice(1),{input:body,encoding:'utf8',timeout:60000,maxBuffer:1024*1024});
+  const sink={command:cfg.command,exit:r.status,stdout:r.stdout,stderr:r.stderr,error:r.error?.message,sha256:sha};
+  event.sink=sink;
+  if(!r.error&&r.status===0){
+    s.issue={...s.issue,status:'submitted',submittedAt:event.time,sink};
+    return {submitted:sha,sink:(sink.stdout||'').trim()};
+  }
+  s.issue={...s.issue,status:'refused',refusedAt:event.time,sink};
+  process.exitCode=1;
+  return {refused:true,sha256:sha,sink:(sink.stdout||sink.stderr||sink.error||'').trim(),
+    next:'The sink refused the report. Redact what it names, draft and preview again and ask the owner again. The earlier consent covers only the earlier bytes.'};
+}
+
 function execute(){
   if(cmd==='turn'){
     const prompt=a??read(0);
@@ -226,6 +483,7 @@ function execute(){
       state:flow.routes[a],route:a,actors:['root','user'],rubric:[],runs:{}};
     return;
   }
+  if(cmd==='issue')return issue();
   check(flow.states[s.state]?.length,'No active task. See --help');
   if(cmd==='stop'){check(text(a),'Need stop reason');s.stop=a;s.pending=null;return move('STOPPED');}
   if(cmd==='note'){check(text(a),'Need a note');s.note=a;return;}
@@ -311,14 +569,15 @@ try{
     else if(cmd==='packet') print(getPacket());
     else if(cmd==='receipt')print({time:s.lastHook,prompt:s.lastHook?s.prompt:null});
     else if(query)print({...status(),evidence:cmd==='report'?s.runs:undefined,plan:s.plan?.decision,explore:s.explore?.decision,note:s.note,
-      findings:s.pending&&seats.every(k=>s.pending.answers[k])?s.pending.answers:undefined});
+      findings:s.pending&&seats.every(k=>s.pending.answers[k])?s.pending.answers:undefined,
+      issue:cmd==='report'&&s.issue?{status:s.issue.status,sha256:s.issue.sha256,file:s.issue.file}:undefined});
     else{
-      execute();
+      const result=execute();
       if(['DONE','STOPPED'].includes(s.state)&&cmd!=='turn')s.closedTurn=s.turn;
       const temp=file+'.tmp';
       fs.writeFileSync(temp,JSON.stringify(s,null,2));fs.renameSync(temp,file);
       fs.appendFileSync(log,JSON.stringify({...event,task:s.task,after:s.state,turn:s.turn})+'\n');
-      print({...status(),run:event.run});
+      print(cmd==='issue'?result:{...status(),run:event.run});
     }
   }
 }catch(e){

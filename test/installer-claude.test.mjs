@@ -21,14 +21,14 @@ import {
   sha256,
 } from "../editions/claude/install.mjs";
 
-// The Claude Code installer serves two editions: exp (Member B, explorers and builders through codex exec) and claude
+// The Claude Code installer serves two editions: fusion (Member B, explorers and builders through codex exec) and claude
 // (every role in Claude Code). Every test runs for both; a few hold for one edition only.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.mjs");
 const HOOK = path.join(ROOT, "editions", "claude", "hooks", "cloop-turn.mjs");
-const UNIQUE_BY = { exp: { town: "gpt-6.1-terra max", high: "gpt-6.1-sol max" }, claude: { town: "Sonnet 5.5 xhigh", high: "Fable 5.1 xhigh" } };
+const UNIQUE_BY = { fusion: { town: "gpt-6.1-terra max", high: "gpt-6.1-sol max" }, claude: { town: "Sonnet 5.5 xhigh", high: "Fable 5.1 xhigh" } };
 
-for (const ED of ["exp", "claude"]) {
+for (const ED of ["fusion", "claude"]) {
 const SRC = path.join(ROOT, "editions", ED);
 
 async function tempDir() {
@@ -448,7 +448,7 @@ if (ED === "claude") test(`${ED}: claude profiles route only Claude models throu
   }
 });
 
-if (ED === "exp") test(`${ED}: exp profiles run Member A natively and Member B and explorers through codex exec`, async () => {
+if (ED === "fusion") test(`${ED}: fusion profiles run Member A natively and Member B and explorers through codex exec`, async () => {
   for (const id of ["town", "high"]) {
     const text = await readFile(path.join(SRC, "profiles", `${id}.md`), "utf8");
     for (const need of [/a Claude Code session/, /from different labs/, /native `Agent` tool/, /Member B: gpt-6\.1-(terra|sol) max/, /codex exec -m/, /-s read-only/, /confirm Codex is logged in/]) assert.match(text, need);
@@ -494,7 +494,7 @@ test(`${ED}: settings.json merge preserves unrelated keys and hooks`, async () =
   }
 });
 
-if (ED === "exp") test(`${ED}: exp install adds the codex permission and uninstall removes it`, async () => {
+if (ED === "fusion") test(`${ED}: fusion install adds the codex permission and uninstall removes it`, async () => {
   const dir = await tempDir();
   try {
     await cli(dir, ["install", "--profile", "town"]);
@@ -562,7 +562,7 @@ test(`${ED}: install and update stop before writing when cheapGPT is installed`,
   const other = await tempDir();
   try {
     await mkdir(path.join(dir, ".cheapgpt"), { recursive: true });
-    await writeFile(path.join(dir, ".cheapgpt", "state.json"), JSON.stringify({ profile: "cheap", instructionFile: "CLAUDE.md", codexPermission: ED === "exp" }));
+    await writeFile(path.join(dir, ".cheapgpt", "state.json"), JSON.stringify({ profile: "cheap", instructionFile: "CLAUDE.md", codexPermission: ED === "fusion" }));
     await assert.rejects(() => cli(dir, ["install", "--profile", "town"]), /cheapGPT is installed in this project[\s\S]*--builders cheap/);
     assert.equal(existsSync(path.join(dir, ".cloop")), false);
     assert.equal(existsSync(path.join(dir, "CLAUDE.md")), false);
@@ -608,7 +608,7 @@ test(`${ED}: compact recovery re-reads the policy unconditionally`, async () => 
   assert.doesNotMatch(hook, /if it is absent from context/);
 });
 
-if (ED === "exp") test(`${ED}: exp install keeps a codex exec permission that predates cLoop`, async () => {
+if (ED === "fusion") test(`${ED}: fusion install keeps a codex exec permission that predates cLoop`, async () => {
   const dir = await tempDir();
   try {
     await mkdir(path.join(dir, ".claude"), { recursive: true });

@@ -10,7 +10,7 @@ function save(f,body){
     if(read(f).replaceAll('\r','')!==body)throw Error('Profile drift: '+f);
   }else fs.writeFileSync(path.join(root,f),body);
 }
-for(const edition of ['codex','claude','exp']){
+for(const edition of ['codex','claude','fusion']){
   const base='editions/'+edition+'/profiles/';
   const catalog=JSON.parse(read(base+'catalog.json'));
   const vendor=JSON.parse(read('editions/'+edition+'/vendor/cheapgpt-builders.json'));
@@ -21,7 +21,7 @@ for(const edition of ['codex','claude','exp']){
     const launch=edition==='codex'?
       'Use native spawn_agent with model and reasoning_effort, fork_turns none, or the host delegate_task equivalent with an isolated context.':
       'Use a Claude Code session and the native `Agent` tool, never as a fork, with the requested model and effort. '+
-      (edition==='exp'?'The members come from different labs. Use Claude for A. For B confirm Codex is logged in, then run codex exec -m <model> -c model_reasoning_effort=<effort> -s read-only -C "<project>" with the self-contained packet. Use workspace-write only for an assigned Codex builder.':'Use two independent contexts from the same lab.');
+      (edition==='fusion'?'The members come from different labs. Use Claude for A. For B confirm Codex is logged in, then run codex exec -m <model> -c model_reasoning_effort=<effort> -s read-only -C "<project>" with the self-contained packet. Use workspace-write only for an assigned Codex builder.':'Use two independent contexts from the same lab.');
     for(const builders of ['none','cheap','cheap-100']){
       const b=m.builders[builders];
       if(b)for(const k of ['dynamic','mechanical']){

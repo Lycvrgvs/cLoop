@@ -2,6 +2,18 @@
 
 Other tools may detect and cleanly remove a cLoop install by its footprint: the managed block markers in the policy file, the fields of `.cloop/state.json` (including `codexPermission`, whether cLoop added the `Bash(codex exec:*)` permission), the hook tags, the engine folder's file set, and the header of the legacy root `cloop.mjs`. Each release lists what it changes in that footprint.
 
+## 1.5.2
+
+Report a cLoop workflow failure after a task closes: `issue draft`, `preview`, `consent` or `decline`, and `submit`. A report is sent only to a sink the owner configures in `.cloop/report-sink.json`. The `exp` edition is renamed `fusion`, matching cheapGPT. Builders come from cheapGPT 1.11.1.
+
+- **Edition rename.** `editions/exp/` becomes `editions/fusion/`, and the catalogs and vendored builder rows say `fusion`. `--edition exp` is still accepted: it installs `fusion` and prints a notice. A new project without `--edition` still gets this edition, now as `fusion`. `update` moves an existing `exp` install to `fusion` in place. Profile, builders, hook mode, settings entries, the `codex exec` permission record and `cloop/` records are kept.
+- **Active tasks.** The engine still refuses a task saved by another version, including a 1.5.1 task, even for `status`. Finish, stop or report the task before updating. (The 1.5.1 notes said 1.5.0 tasks continue. They did not: the same exact-version check was already there.)
+- Footprint:
+  - `.cloop/state.json` gains `edition` (`fusion`, `claude` or `codex`). An `exp` install updated in place also gains `migratedFrom: {edition: "exp", packageVersion, at}`, written once. States without `edition` are still read from `instructionFile`, `codexPermission` and the council. `packageVersion` becomes `1.5.2`.
+  - Managed block markers, hook tags, hook scripts and the engine folder's file set are unchanged. The managed block text and its hashes follow the root card's new REPORTING section and the cheapGPT 1.11.1 Builders line.
+  - `uninstall` keeps the owner's own files in `.cloop/`, such as `report-sink.json`. The engine writes report records under `cloop/issue/`.
+  - Repository path for consumers that pin it: `editions/exp/` becomes `editions/fusion/`.
+
 ## 1.5.1
 
 Correct the COUNCIL sequencing. A finished plan or explore pair now asks for `decide`, not `compare`; review and narrow pairs still close with `compare`. `status` reports `buildReady` on COUNCIL tasks: true only after a recorded plan decision, a frozen rubric and no open pair. The root card states the host order (plan pair, decide, rubric, optional explore pair and decide, then build) and holds builders until `buildReady` is true. The engine reports readiness; it cannot stop a host dispatch.

@@ -9,13 +9,14 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cheapgptMessage, detectCheapgpt } from "../../cheapgpt-guard.mjs";
 
-export const PACKAGE_VERSION = "1.5.1";
+export const PACKAGE_VERSION = "1.5.2";
 export const SCHEMA_VERSION = 1;
 export const START_MARKER = "<!-- cloop:managed:start -->";
 export const END_MARKER = "<!-- cloop:managed:end -->";
@@ -25,7 +26,7 @@ export const INSTRUCTION_FILE = "CLAUDE.md";
 export const HOOK_MODE = "claude";
 export const CODEX_PERMISSION = "Bash(codex exec:*)";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)); // the Claude Code installer and its hook, shared by the claude and exp editions
+const HERE = path.dirname(fileURLToPath(import.meta.url)); // the Claude Code installer and its hook, shared by the claude and fusion editions
 const ROOT = path.resolve(HERE, "..", ".."); // the repository: the engine, its flow and its cards, shared by every edition
 const PROFILE_ALIASES = {
   town: "town",
@@ -416,17 +417,26 @@ async function maybeFail(stage) {
   }
 }
 
+// Fusion was called exp before 1.5.2. A state from then has no edition field; written again by the fusion catalog it
+// was an exp install, and the move is recorded once in migratedFrom. Everything else carries over as in any update.
 function buildState({
   profile,
   managedBlock,
   hookMode,
   created,
   previous,
+  edition,
 }) {
   const now = new Date().toISOString();
+  const migratedFrom = previous?.migratedFrom ||
+    (previous && !previous.edition && edition === "fusion"
+      ? { edition: "exp", packageVersion: previous.packageVersion || null, at: now }
+      : null);
   return {
     schemaVersion: SCHEMA_VERSION,
     packageVersion: PACKAGE_VERSION,
+    edition,
+    ...(migratedFrom ? { migratedFrom } : {}),
     profile: profile.id,
     root: profile.meta.root,
     council: profile.meta.council,
@@ -540,8 +550,8 @@ export function parseArgs(argv) {
   return args;
 }
 
-export function helpText(catalog) {
-  return `cLoop — project-local Claude Code orchestration installer
+export function helpText(catalog, editions = "") {
+  return `cLoop — project-local Claude Code orchestration installer (${catalog.edition || "claude"} edition)
 
 cLoop never installs globally. It only mutates the target --project directory:
   CLAUDE.md
@@ -557,7 +567,7 @@ Usage:
   node install.mjs doctor --project .
   node install.mjs uninstall --project .
 
-Profiles:
+${editions}Profiles:
 ${Object.values(catalog.profiles).map((p) => `  ${p.id.padEnd(7)}${p.title.padEnd(15)}root=${p.root}; council=${p.council}${catalog.harness === "claude-codex" ? " (codex exec)" : ""}`).join("\n")}
 
 Options:
@@ -647,7 +657,11 @@ async function writeInstallation({
         (inspect.state ? Boolean(inspect.state.codexPermission) : !hasCodexPermission(inspect.hooksJson)),
     },
     previous: inspect.state,
+    edition: catalog.edition || "claude",
   });
+  const migrating = nextState.migratedFrom && !inspect.state?.migratedFrom
+    ? `${nextState.migratedFrom.edition} -> ${nextState.edition}, the same edition under its new name; profile, builders, hooks, settings and cloop/ records kept`
+    : null;
   let nextHooksJson =
     hookMode === HOOK_MODE
       ? mergeCloopHooks(inspect.hooksJson, true)
@@ -664,6 +678,7 @@ async function writeInstallation({
     instructionFile: INSTRUCTION_FILE,
     hookMode,
     managedBlockSha256: nextState.managedBlockSha256,
+    ...(migrating ? { migrating } : {}),
     writes: [INSTRUCTION_FILE, ".cloop/state.json", `.cloop/${TOOL_NAME}`, ".cloop/flow.json", ".cloop/cards/"],
   };
   if (hookMode === HOOK_MODE) {
@@ -855,9 +870,9 @@ async function cmdUninstall(args) {
     await rm(paths.state, { force: true });
     if (existsSync(paths.stateDir)) {
       try {
-        await rm(paths.stateDir, { recursive: true });
+        await rmdir(paths.stateDir);
       } catch {
-        /* keep dir if not empty */
+        /* keep the owner's files, such as report-sink.json */
       }
     }
   } catch (err) {
@@ -888,7 +903,11 @@ export async function doctorProject(projectRoot, sourceRoot = HERE) {
     }
     if (!resolveProfileId(state.profile)) issues.push(`unrecognized profile '${state.profile}'`);
     if (state.instructionFile !== INSTRUCTION_FILE) {
-      issues.push(`instructionFile ${state.instructionFile} is not AGENTS.md`);
+      issues.push(`instructionFile ${state.instructionFile} is not ${INSTRUCTION_FILE}`);
+    }
+    const recordedEdition = state.edition === "exp" ? "fusion" : state.edition;
+    if (recordedEdition && recordedEdition !== (catalog.edition || "claude")) {
+      issues.push(`installed edition ${state.edition} is not the ${catalog.edition || "claude"} edition this doctor checks`);
     }
   }
   if (!inspect.hasAgents) issues.push(`missing ${INSTRUCTION_FILE}`);
@@ -1019,7 +1038,7 @@ export async function run(argv, options = {}) {
   const args = parseArgs(argv);
   args.project = path.resolve(args.project);
   if (args.help || args.command === "help") {
-    return { ok: true, help: helpText(await loadCatalog(sourceRoot)) };
+    return { ok: true, help: helpText(await loadCatalog(sourceRoot), options.editionsHelp || "") };
   }
   const commands = {
     install: cmdInstall,
@@ -1072,6 +1091,7 @@ export async function cli(argv = process.argv, options = {}) { // the command li
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     } else {
       process.stdout.write(`cLoop ${result.command} complete (${result.profile || result.action || "ok"}${result.state?.builders && result.state.builders !== "none" ? `, builders ${result.state.builders}` : ""})\n`);
+      if (result.migrating) process.stdout.write(`Edition renamed: ${result.migrating}.\n`);
       for (const note of result.notes || []) process.stdout.write(`${note}\n`);
       if (result.hookMode === HOOK_MODE) process.stdout.write("Hooks installed in .claude/settings.json. Accept the workspace trust dialog and review /hooks.\n");
     }
